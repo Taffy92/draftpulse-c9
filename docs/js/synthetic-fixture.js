@@ -93,7 +93,7 @@ function makeTeam(id, name, winRate, blueWR, redWR, topRiverBias, topPlate, botP
   };
 }
 
-export const SYNTHETIC_REPORTS = {
+const BASE_SYNTHETIC_REPORTS = {
   'syn-nimbus': makeTeam('syn-nimbus', 'Nimbus Nine (Synthetic)', 66.7, 75.0, 58.3, 62.5, 44.0, 34.0, 61.1, 66.7, 55.6, [
     { playerId: 'p1', playerName: 'Aegis (Top)', games: 24, wins: 16, winRate: 66.7, uniqueChampions: 7, provenChampions: 5, top3ConcentrationPct: 50, fearlessPinchRisk: 'LOW', topChampions: [{ champion: "K'Sante", games: 6, wins: 5, winRate: 83.3 }, { champion: 'Rumble', games: 5, wins: 4, winRate: 80.0 }, { champion: 'Jayce', games: 4, wins: 3, winRate: 75.0 }, { champion: 'Gnar', games: 3, wins: 2, winRate: 66.7 }, { champion: 'Renekton', games: 3, wins: 2, winRate: 66.7 }] },
     { playerId: 'p2', playerName: 'Vortex (Jgl)', games: 24, wins: 16, winRate: 66.7, uniqueChampions: 6, provenChampions: 5, top3ConcentrationPct: 54, fearlessPinchRisk: 'MEDIUM', topChampions: [{ champion: 'Vi', games: 6, wins: 5, winRate: 83.3 }, { champion: 'Sejuani', games: 5, wins: 3, winRate: 60.0 }, { champion: 'Maokai', games: 4, wins: 3, winRate: 75.0 }, { champion: 'Viego', games: 4, wins: 3, winRate: 75.0 }, { champion: 'Xin Zhao', games: 3, wins: 2, winRate: 66.7 }] },
@@ -109,6 +109,86 @@ export const SYNTHETIC_REPORTS = {
     { playerId: 'a5', playerName: 'Loom (Sup)', games: 24, wins: 13, winRate: 54.2, uniqueChampions: 6, provenChampions: 4, top3ConcentrationPct: 55, fearlessPinchRisk: 'MEDIUM', topChampions: [{ champion: 'Renata Glasc', games: 6, wins: 4, winRate: 66.7 }, { champion: 'Leona', games: 5, wins: 3, winRate: 60.0 }, { champion: 'Braum', games: 4, wins: 3, winRate: 75.0 }, { champion: 'Nami', games: 4, wins: 2, winRate: 50.0 }] },
   ]),
 };
+
+export const SYNTHETIC_PATCHES = ["16.18", "16.16", "16.14"];
+// Each patch is a separate fictional sample. All counts are independent of the GRID data.
+const PATCH_SAMPLES = {
+  "16.18": {
+    "syn-nimbus": { blue: [6, 5], red: [4, 2], river: 70, topPlate: 52, botPlate: 28, early: [70, 70, 60], preference: 0, h2h: [2, 2] },
+    "syn-apex": { blue: [5, 2], red: [4, 2], river: 36, topPlate: 26, botPlate: 54, early: [44, 44, 67], preference: 0, h2h: [2, 0] },
+  },
+  "16.16": {
+    "syn-nimbus": { blue: [4, 2], red: [4, 2], river: 48, topPlate: 37, botPlate: 40, early: [50, 50, 50], preference: 1, h2h: [2, 1] },
+    "syn-apex": { blue: [5, 3], red: [3, 2], river: 58, topPlate: 45, botPlate: 33, early: [63, 63, 50], preference: 1, h2h: [2, 1] },
+  },
+  "16.14": {
+    "syn-nimbus": { blue: [3, 2], red: [3, 3], river: 57, topPlate: 43, botPlate: 35, early: [67, 67, 50], preference: 2, h2h: [1, 1] },
+    "syn-apex": { blue: [3, 1], red: [4, 2], river: 29, topPlate: 21, botPlate: 60, early: [29, 43, 71], preference: 2, h2h: [1, 0] },
+  },
+};
+const winsPct = (wins, games) => games ? Math.round(wins * 1000 / games) / 10 : 0;
+const add = values => values.reduce((sum, value) => sum + value, 0);
+const gamesIn = sample => sample.blue[0] + sample.red[0];
+const winsIn = sample => sample.blue[1] + sample.red[1];
+
+export function getSyntheticScouting(teamId, patch = "ALL", opponentId = "") {
+  const base = BASE_SYNTHETIC_REPORTS[teamId];
+  if (!base) return null;
+  const versions = SYNTHETIC_PATCHES.includes(patch) ? [patch] : SYNTHETIC_PATCHES;
+  const samples = versions.map(version => PATCH_SAMPLES[version][teamId]);
+  const games = add(samples.map(gamesIn));
+  const wins = add(samples.map(winsIn));
+  const blueGames = add(samples.map(sample => sample.blue[0]));
+  const redGames = games - blueGames;
+  const weighted = fn => Math.round(add(samples.map(sample => fn(sample) * gamesIn(sample))) * 10 / games) / 10;
+  const roster = base.roster.map(player => {
+    const pool = new Map();
+    for (const sample of samples) {
+      const champions = player.topChampions.map(item => item.champion);
+      const priorities = [...champions.slice(sample.preference), ...champions.slice(0, sample.preference)];
+      const rotation = [0, 0, 1, 0, 2, 1, 3, 0, 4, 2];
+      for (let i = 0; i < gamesIn(sample); i++) {
+        const champion = priorities[rotation[i % rotation.length] % priorities.length];
+        const record = pool.get(champion) || { champion, games: 0, wins: 0 };
+        record.games++;
+        if ((i + sample.preference) % gamesIn(sample) < winsIn(sample)) record.wins++;
+        pool.set(champion, record);
+      }
+    }
+    const topChampions = [...pool.values()].map(item => ({ ...item, winRate: winsPct(item.wins, item.games) }))
+      .sort((a, b) => b.games - a.games || b.winRate - a.winRate || a.champion.localeCompare(b.champion));
+    const concentration = winsPct(add(topChampions.slice(0, 3).map(item => item.games)), games);
+    return {
+      ...player, games, wins, winRate: winsPct(wins, games), topChampions,
+      uniqueChampions: topChampions.length, provenChampions: topChampions.filter(item => item.games >= 2).length,
+      top3ConcentrationPct: concentration, fearlessPinchRisk: concentration >= 90 ? 'HIGH' : concentration >= 75 ? 'MEDIUM' : 'LOW',
+    };
+  });
+  const report = makeTeam(teamId, base.teamName, winsPct(wins, games),
+    winsPct(add(samples.map(s => s.blue[1])), blueGames), winsPct(add(samples.map(s => s.red[1])), redGames),
+    weighted(s => s.river), weighted(s => s.topPlate), weighted(s => s.botPlate),
+    ...[0,1,2].map(i => weighted(s => s.early[i])), roster);
+  report.patchFilter = versions.length === 1 ? versions[0] : "ALL";
+  Object.assign(report.totals, { games, wins, blueGames, redGames });
+  for (const champion of report.championPool) champion.pickRate = winsPct(champion.games, games);
+  report.patchHistory = versions.map((version, i) => ({ patch: version, games: gamesIn(samples[i]), wins: winsIn(samples[i]) }));
+  report.headToHead = opponentId && teamId !== opponentId && BASE_SYNTHETIC_REPORTS[opponentId]
+    ? { games: add(samples.map(s => s.h2h[0])), wins: add(samples.map(s => s.h2h[1])),
+      opponentName: BASE_SYNTHETIC_REPORTS[opponentId].teamName } : null;
+  const curveCounts = [Math.ceil(games * 0.36), Math.floor(games * 0.3), Math.floor(games * 0.2)];
+  curveCounts.push(games - add(curveCounts));
+  report.fearlessCurve = curveCounts.map((count, index) => {
+    const won = Math.round(count * wins / games);
+    return { gameNumber: index + 1, games: count, wins: won, winRate: winsPct(won, count),
+      uniqueChampions: Math.min(count * 5, report.championPool.length) };
+  });
+  report.macroTelemetry.gamesAnalyzed = games;
+  report.macroTelemetry.feedsAnalyzed = versions.length;
+  return report;
+}
+
+export const SYNTHETIC_REPORTS = Object.fromEntries(Object.keys(BASE_SYNTHETIC_REPORTS)
+  .map(teamId => [teamId, getSyntheticScouting(teamId)]));
 
 export function computeSyntheticRecommendation(blueScout, redScout, locked, bans, picks, actingSide, actionKind, gameNumber) {
   const unavailable = new Set([...locked, ...bans, ...picks].map((c) => c.toLowerCase()));

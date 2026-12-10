@@ -27,18 +27,42 @@ from grid_engine import (
 ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent
 DOCS_DIR = ROOT_DIR / "docs"
 DATA_DIR = resolve_data_dir()
-
-print(f"[DraftPulse C9] Loading GRID LoL metadata from: {DATA_DIR}")
-GRID_INDEX = load_meta_index(DATA_DIR)
+MAX_BODY_BYTES = 65536
+STATIC_EXTENSIONS = {".html", ".js", ".css", ".json", ".svg", ".png", ".ico", ".md"}
+GRID_INDEX: dict = {}
 MACRO_CACHE: dict[str, dict] = {}
-print(
-    f"[DraftPulse C9] Indexed {GRID_INDEX['totalValidGames']} valid LoL games "
-    f"({GRID_INDEX['invalidGamesSkipped']} invalid sessions skipped), "
-    f"{len(GRID_INDEX['teams'])} teams, {GRID_INDEX['localFeedsAvailable']} local zstd feeds."
-)
+
+
+def static_file_allowed(root: pathlib.Path, target: pathlib.Path) -> bool:
+    return target.is_relative_to(root) and target.suffix.lower() in STATIC_EXTENSIONS and target.is_file()
+
+
+def validate_draft(body: object) -> str | None:
+    if not isinstance(body, dict):
+        return "Expected a JSON object"
+    for name in ("blueTeamId", "redTeamId", "patch"):
+        value = body.get(name)
+        if not isinstance(value, str) or not value.strip() or len(value) > 80:
+            return f"Invalid {name}"
+    if body.get("actingSide") not in ("blue", "red"):
+        return "Invalid actingSide"
+    if body.get("actionKind") not in ("ban", "pick"):
+        return "Invalid actionKind"
+    number = body.get("gameNumber")
+    if type(number) is not int or not 1 <= number <= 5:
+        return "Invalid gameNumber"
+    for name, limit in (("lockedChampions", 40), ("currentBans", 10), ("currentPicks", 10)):
+        values = body.get(name)
+        if not isinstance(values, list) or len(values) > limit or any(
+            not isinstance(item, str) or not item.strip() or len(item) > 80 for item in values
+        ):
+            return f"Invalid {name}"
+    return None
 
 
 class DraftPulseHandler(BaseHTTPRequestHandler):
+    timeout = 15
+
     def log_message(self, fmt: str, *args):
         sys.stderr.write(f"[HTTP] {self.address_string()} - {fmt % args}\n")
 
@@ -53,8 +77,13 @@ class DraftPulseHandler(BaseHTTPRequestHandler):
 
     def _serve_static(self, rel_path: str):
         clean = rel_path.lstrip("/") or "index.html"
-        target = (DOCS_DIR / clean).resolve()
-        if not str(target).startswith(str(DOCS_DIR.resolve())) or not target.is_file():
+        root = DOCS_DIR.resolve()
+        try:
+            target = (root / clean).resolve()
+            allowed = static_file_allowed(root, target)
+        except (OSError, ValueError, RuntimeError):
+            allowed = False
+        if not allowed:
             self.send_error(404, "Not Found")
             return
         ctype, _ = mimetypes.guess_type(str(target))
@@ -119,33 +148,58 @@ class DraftPulseHandler(BaseHTTPRequestHandler):
         if parsed.path != "/api/draft/recommend":
             self._send_json({"error": "Not found"}, status=404)
             return
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length > 0 else b"{}"
+        lengths = self.headers.get_all("Content-Length") or []
+        if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdecimal():
+            self._send_json({"error": "A positive Content-Length is required"}, status=400)
+            return
+        digits = lengths[0].lstrip("0")
+        if not digits:
+            self._send_json({"error": "A positive Content-Length is required"}, status=400)
+            return
+        if len(digits) > len(str(MAX_BODY_BYTES)) or int(digits) > MAX_BODY_BYTES:
+            self._send_json({"error": "Request body exceeds the size limit"}, status=413)
+            return
+        length = int(digits)
         try:
+            raw = self.rfile.read(length)
+            if len(raw) != length:
+                raise ValueError("Incomplete body")
             body = json.loads(raw.decode("utf-8"))
-        except json.JSONDecodeError:
+        except (UnicodeDecodeError, ValueError, RecursionError):
             self._send_json({"error": "Invalid JSON body"}, status=400)
             return
+        except TimeoutError:
+            self._send_json({"error": "Request body timed out"}, status=408)
+            return
 
-        blue_id = str(body.get("blueTeamId") or "")
-        red_id = str(body.get("redTeamId") or "")
-        patch = body.get("patch") or "ALL"
+        problem = validate_draft(body)
+        if problem:
+            self._send_json({"error": problem}, status=400)
+            return
+        blue_id = body["blueTeamId"]
+        red_id = body["redTeamId"]
+        patch = body["patch"]
         blue_scout = build_team_scouting_report(GRID_INDEX, blue_id, patch=patch, opponent_id=red_id, macro_cache=MACRO_CACHE)
         red_scout = build_team_scouting_report(GRID_INDEX, red_id, patch=patch, opponent_id=blue_id, macro_cache=MACRO_CACHE)
         rec = recommend_fearless_draft(
             blue_scout=blue_scout,
             red_scout=red_scout,
-            locked_champions=body.get("lockedChampions") or [],
-            current_bans=body.get("currentBans") or [],
-            current_picks=body.get("currentPicks") or [],
-            acting_side=body.get("actingSide") or "blue",
-            action_kind=body.get("actionKind") or "ban",
-            game_number=int(body.get("gameNumber") or 1),
+            locked_champions=body["lockedChampions"],
+            current_bans=body["currentBans"],
+            current_picks=body["currentPicks"],
+            acting_side=body["actingSide"],
+            action_kind=body["actionKind"],
+            game_number=body["gameNumber"],
         )
         self._send_json(rec)
 
 
 def main():
+    global GRID_INDEX
+    print(f"[DraftPulse C9] Loading GRID LoL metadata from: {DATA_DIR}")
+    GRID_INDEX = load_meta_index(DATA_DIR)
+    print(f"[DraftPulse C9] Indexed {GRID_INDEX['totalValidGames']} valid LoL games and "
+          f"{GRID_INDEX['localFeedsAvailable']} local zstd feeds.")
     port = int(os.environ.get("PORT", "8792"))
     server = ThreadingHTTPServer(("127.0.0.1", port), DraftPulseHandler)
     print(f"[DraftPulse C9] Live GRID Coaching War Room running at http://127.0.0.1:{port}")

@@ -21,7 +21,10 @@ try:
     def open_zst_text(path: pathlib.Path):
         return _stdlib_zstd.open(path, "rt", encoding="utf-8")
 except ImportError:  # Python <= 3.13 fallback
-    import zstandard as _zstandard  # type: ignore
+    try:
+        import zstandard as _zstandard  # type: ignore
+    except ImportError as error:
+        raise ImportError('Use Python 3.14 (on Windows: py -3.14) or install zstandard for this Python interpreter.') from error
 
     def open_zst_text(path: pathlib.Path):
         return _zstandard.open(path, "rt", encoding="utf-8")

@@ -1,6 +1,8 @@
 import {
   SYNTHETIC_DRAFT_SEQUENCE,
   SYNTHETIC_REPORTS,
+  SYNTHETIC_PATCHES,
+  getSyntheticScouting,
   computeSyntheticRecommendation,
 } from './synthetic-fixture.js';
 
@@ -34,6 +36,7 @@ const state = {
   manualSearch: '',
   recommendation: null,
   copyMsg: '',
+  requestError: '',
 };
 
 function el(tag, props = {}, ...children) {
@@ -120,7 +123,7 @@ async function fetchBootstrap() {
     state.redTeamId = 'syn-apex';
     modeBadge.className = 'pill pill-demo';
     modeBadge.textContent = '★ SYNTHETIC DEMO MODE (Run Local Python Server for Full 1,741-Game GRID Feed)';
-    populateSelectors(['16.18', '16.16', '16.14']);
+    populateSelectors(SYNTHETIC_PATCHES);
   }
 }
 
@@ -137,57 +140,103 @@ function populateSelectors(patches) {
   );
 }
 
+let scoutRequestSeq = 0;
+let recommendationRequestSeq = 0;
+let simRunId = 0;
+let simulationRunning = false;
+
+const teamFilter = () => JSON.stringify([state.blueTeamId, state.redTeamId, state.patch]);
+const draftContext = () => JSON.stringify([teamFilter(), state.currentGame, state.games]);
+
+function stopSimulation() {
+  simRunId += 1;
+  simulationRunning = false;
+  recommendationRequestSeq += 1;
+}
+
+async function readJson(response) {
+  if (!response.ok) throw new Error(`Local API returned HTTP ${response.status}.`);
+  return response.json();
+}
+
 async function loadScoutingPair() {
-  if (state.mode === 'LIVE_GRID') {
-    const [bRes, rRes] = await Promise.all([
-      fetch(`/api/scout?teamId=${encodeURIComponent(state.blueTeamId)}&opponentId=${encodeURIComponent(state.redTeamId)}&patch=${encodeURIComponent(state.patch)}`),
-      fetch(`/api/scout?teamId=${encodeURIComponent(state.redTeamId)}&opponentId=${encodeURIComponent(state.blueTeamId)}&patch=${encodeURIComponent(state.patch)}`),
-    ]);
-    state.blueScout = await bRes.json();
-    state.redScout = await rRes.json();
-  } else {
-    state.blueScout = SYNTHETIC_REPORTS[state.blueTeamId] || Object.values(SYNTHETIC_REPORTS)[0];
-    state.redScout = SYNTHETIC_REPORTS[state.redTeamId] || Object.values(SYNTHETIC_REPORTS)[1];
-  }
-  await refreshRecommendation();
+  stopSimulation();
+  const request = ++scoutRequestSeq;
+  const snapshot = draftContext();
+  const teams = teamFilter();
+  const { blueTeamId, redTeamId, patch } = state;
+  state.copyMsg = '';
+  state.requestError = '';
+  state.blueScout = null;
+  state.redScout = null;
+  state.recommendation = null;
   render();
+  try {
+    let blue, red;
+    if (state.mode === 'LIVE_GRID') {
+      const query = (teamId, opponentId) => new URLSearchParams({ teamId, opponentId, patch });
+      [blue, red] = await Promise.all([
+        fetch(`/api/scout?${query(blueTeamId, redTeamId)}`).then(readJson),
+        fetch(`/api/scout?${query(redTeamId, blueTeamId)}`).then(readJson),
+      ]);
+    } else {
+      blue = getSyntheticScouting(blueTeamId, patch, redTeamId);
+      red = getSyntheticScouting(redTeamId, patch, blueTeamId);
+    }
+    if (request !== scoutRequestSeq || teams !== teamFilter()) return;
+    if (snapshot !== draftContext()) return loadScoutingPair();
+    state.blueScout = blue;
+    state.redScout = red;
+    await refreshRecommendation();
+  } catch (error) {
+    if (request !== scoutRequestSeq || snapshot !== draftContext()) return;
+    state.requestError = error.message;
+  }
+  if (request === scoutRequestSeq) render();
 }
 
 async function refreshRecommendation() {
-  if (!state.blueScout || !state.redScout) return;
-  const locked = getPriorLockedChampions(state.currentGame);
-  const { bans, picks, nextIndex } = getCurrentDraftParts(state.currentGame);
-  const [actingSide, actionKind] = nextIndex >= 0 ? state.draftSequence[nextIndex] : ['blue', 'pick'];
-
-  if (state.mode === 'LIVE_GRID') {
-    const res = await fetch('/api/draft/recommend', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        blueTeamId: state.blueTeamId,
-        redTeamId: state.redTeamId,
-        patch: state.patch,
-        lockedChampions: locked,
-        currentBans: bans,
-        currentPicks: picks,
-        actingSide,
-        actionKind,
-        gameNumber: state.currentGame,
-      }),
-    });
-    state.recommendation = await res.json();
-  } else {
-    state.recommendation = computeSyntheticRecommendation(
-      state.blueScout, state.redScout, locked, bans, picks, actingSide, actionKind, state.currentGame
-    );
+  if (!state.blueScout || !state.redScout) return null;
+  const request = ++recommendationRequestSeq;
+  const snapshot = draftContext();
+  const { currentGame, blueTeamId, redTeamId, patch } = state;
+  const locked = getPriorLockedChampions(currentGame);
+  const { bans, picks, nextIndex } = getCurrentDraftParts(currentGame);
+  state.recommendation = null;
+  state.requestError = '';
+  if (nextIndex < 0) return null;
+  const [actingSide, actionKind] = state.draftSequence[nextIndex];
+  try {
+    let recommendation;
+    if (state.mode === 'LIVE_GRID') {
+      recommendation = await fetch('/api/draft/recommend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          blueTeamId, redTeamId, patch,
+          lockedChampions: locked, currentBans: bans, currentPicks: picks,
+          actingSide, actionKind, gameNumber: currentGame,
+        }),
+      }).then(readJson);
+    } else {
+      recommendation = computeSyntheticRecommendation(
+        state.blueScout, state.redScout, locked, bans, picks, actingSide, actionKind, currentGame
+      );
+    }
+    if (request !== recommendationRequestSeq || snapshot !== draftContext()) return null;
+    state.recommendation = recommendation;
+    return recommendation;
+  } catch (error) {
+    if (request === recommendationRequestSeq && snapshot === draftContext()) state.requestError = error.message;
+    return null;
   }
 }
 
 async function assignChampionToNextSlot(champion) {
-  const { nextIndex } = getCurrentDraftParts(state.currentGame);
+  stopSimulation();
+  const { nextIndex, bans, picks } = getCurrentDraftParts(state.currentGame);
   if (nextIndex < 0) return;
   const locked = getPriorLockedChampions(state.currentGame);
-  const { bans, picks } = getCurrentDraftParts(state.currentGame);
   const taken = new Set([...locked, ...bans, ...picks].map((c) => c.toLowerCase()));
   if (taken.has(champion.toLowerCase())) return;
   state.games[state.currentGame][nextIndex] = champion;
@@ -197,25 +246,51 @@ async function assignChampionToNextSlot(champion) {
 }
 
 async function autoFillCurrentGame() {
-  let guard = 0;
-  while (guard < 20) {
-    guard += 1;
-    const { nextIndex } = getCurrentDraftParts(state.currentGame);
-    if (nextIndex < 0) break;
+  if (simulationRunning) {
+    stopSimulation();
     await refreshRecommendation();
-    const top = state.recommendation?.recommendations?.[0]?.champion;
-    const locked = getPriorLockedChampions(state.currentGame);
-    const { bans, picks } = getCurrentDraftParts(state.currentGame);
-    const taken = new Set([...locked, ...bans, ...picks].map((c) => c.toLowerCase()));
-    const chosen = top || state.champions.find((c) => !taken.has(c.toLowerCase()));
-    if (!chosen) break;
-    state.games[state.currentGame][nextIndex] = chosen;
+    render();
+    return;
   }
+  const run = ++simRunId;
+  const { currentGame } = state;
+  simulationRunning = true;
+  render();
+  try {
+    for (let step = 0; step < 20; step++) {
+      const { nextIndex } = getCurrentDraftParts(currentGame);
+      if (nextIndex < 0) break;
+      const snapshot = draftContext();
+      const result = await refreshRecommendation();
+      if (run !== simRunId || currentGame !== state.currentGame || snapshot !== draftContext() || !result) return;
+      const { bans, picks } = getCurrentDraftParts(currentGame);
+      const locked = getPriorLockedChampions(currentGame);
+      const taken = new Set([...locked, ...bans, ...picks].map((c) => c.toLowerCase()));
+      const candidate = result.recommendations?.[0]?.champion;
+      const chosen = candidate && !taken.has(candidate.toLowerCase()) ? candidate
+        : state.champions.find((champion) => !taken.has(champion.toLowerCase()));
+      if (!chosen) break;
+      state.games[currentGame][nextIndex] = chosen;
+    }
+    await refreshRecommendation();
+  } finally {
+    if (run === simRunId) {
+      simulationRunning = false;
+      render();
+    }
+  }
+}
+
+async function changeGame(game) {
+  stopSimulation();
+  state.currentGame = game;
+  render();
   await refreshRecommendation();
   render();
 }
 
 async function undoLastSlot() {
+  stopSimulation();
   const slots = state.games[state.currentGame];
   for (let i = slots.length - 1; i >= 0; i--) {
     if (slots[i]) {
@@ -228,6 +303,7 @@ async function undoLastSlot() {
 }
 
 async function resetCurrentGame() {
+  stopSimulation();
   state.games[state.currentGame] = Array(20).fill(null);
   await refreshRecommendation();
   render();
@@ -411,14 +487,10 @@ function renderDraftTab() {
         const filled = state.games[g].filter(Boolean).length;
         return el('button', {
           className: `game-pill${state.currentGame === g ? ' active' : ''}`,
-          onclick: async () => {
-            state.currentGame = g;
-            await refreshRecommendation();
-            render();
-          },
+          onclick: () => changeGame(g),
         }, `Game ${g}${filled > 0 ? ` (${filled}/20)` : ''}`);
       }),
-      el('button', { className: 'btn-primary', onclick: autoFillCurrentGame }, '⚡ Auto-Simulate Game'),
+      el('button', { className: 'btn-primary', onclick: autoFillCurrentGame }, simulationRunning ? 'Cancel Simulation' : '⚡ Auto-Simulate Game'),
       el('button', { className: 'btn-secondary', onclick: undoLastSlot }, '↩ Undo Slot'),
       el('button', { className: 'btn-ghost', onclick: resetCurrentGame }, 'Reset Game')
     )
@@ -577,7 +649,7 @@ function buildPrepBriefMarkdown() {
     '',
     '## 1. Opponent Early Macro & Jungle Pathing Tendencies',
     rm.gamesAnalyzed
-      ? `- Streamed GRID Telemetry (n=${rm.gamesAnalyzed} games): First Blood ${rm.firstBloodPct}%, First Tower ${rm.firstTowerPct}%, First Dragon ${rm.firstDragonPct}%.\n- River Scuttler Bias: **${rm.topRiverBiasPct}% Top River** vs **${(100 - rm.topRiverBiasPct).toFixed(1)}% Bot River**.\n- Early Turret Plate Focus: Top ${rm.topPlateSharePct}% / Bot ${rm.botPlateSharePct}%.`
+      ? `- ${state.mode === 'LIVE_GRID' ? 'Streamed GRID Telemetry' : 'Synthetic patch telemetry'} (n=${rm.gamesAnalyzed} games): First Blood ${rm.firstBloodPct}%, First Tower ${rm.firstTowerPct}%, First Dragon ${rm.firstDragonPct}%.\n- River Scuttler Bias: **${rm.topRiverBiasPct}% Top River** vs **${(100 - rm.topRiverBiasPct).toFixed(1)}% Bot River**.\n- Early Turret Plate Focus: Top ${rm.topPlateSharePct}% / Bot ${rm.botPlateSharePct}%.`
       : `- Full GRID metadata indexed (${r.totals.games} games). Check out opponent .jsonl.zst feeds locally for per-minute scuttler/plate streams.`,
     bm.gamesAnalyzed
       ? `- Our Baseline (${b.teamName}, n=${bm.gamesAnalyzed}g): First Blood ${bm.firstBloodPct}%, First Tower ${bm.firstTowerPct}%, Top River Bias ${bm.topRiverBiasPct}%.`
@@ -633,7 +705,7 @@ function render() {
   });
 
   if (!state.blueScout || !state.redScout) {
-    root.replaceChildren(el('div', { className: 'card' }, 'Loading scouting datasets…'));
+    root.replaceChildren(el('div', { className: 'card', role: 'status' }, state.requestError || 'Loading scouting datasets…'));
     return;
   }
 
@@ -643,7 +715,8 @@ function render() {
   else if (state.activeTab === 'pools') view = renderPoolsTab();
   else view = renderBriefTab();
 
-  root.replaceChildren(view);
+  const notice = state.requestError ? el('p', { className: 'card', role: 'status' }, state.requestError) : null;
+  root.replaceChildren(...(notice ? [notice, view] : [view]));
 }
 
 // Event bindings

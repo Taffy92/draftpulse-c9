@@ -40,7 +40,7 @@ In 2025–2026 pro League of Legends (**Fearless Draft Bo5**), coaches preparing
 
 Per Cloud9 & GRID's official hackathon license (`AGENTS.md` / `LICENSE.md`):
 - **Zero GRID data files, CSVs, or derived caches are committed to this repository or deployed to GitHub Pages.**
-- The hosted GitHub Pages preview uses a 100% synthetic/illustrative fixture (`docs/js/synthetic-fixture.js`, fictional teams) so judges can test every UI workflow immediately in the browser.
+- The hosted GitHub Pages preview uses a 100% synthetic/illustrative fixture (`docs/js/synthetic-fixture.js`, fictional teams) including patch-specific 16.18, 16.16, 16.14, and combined ALL reports.
 - Running `python backend/server.py` locally reads directly from `STL_DATA_DIR` (default `../stl-hackathon-2026-grid-starter`).
 
 ---
@@ -55,6 +55,7 @@ git sparse-checkout set --no-cone /meta/* /lol/series.csv /lol/events_3000378_gr
 git checkout
 
 # 2. Run unit & live GRID integration tests (Python 3.14+ requires zero pip installs!)
+# On Windows use py -3.14 in place of python. Older Python needs python -m pip install zstandard.
 cd ../draftpulse-c9
 python -m unittest discover -s tests -v
 
