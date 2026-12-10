@@ -1,0 +1,23 @@
+# Strictly exclude all GRID hackathon data and derived caches (no redistribution)
+*.zst
+*.jsonl
+stl-hackathon-2026-grid-starter/
+meta/
+lol/
+val/
+val-ability-supplements/
+.cache/
+data-cache/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+media/
+*.log
+.DS_Store
+# Keep shared JetBrains project configs (.idea/runConfigurations, inspectionProfiles, modules.xml)
+# Ignore user-local IDE transient files
+.idea/workspace.xml
+.idea/shelf/
+.idea/tasks.xml
+.idea/usage.statistics.xml

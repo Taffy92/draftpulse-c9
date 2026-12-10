@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DraftPulse C9 — Pro LoL Macro Scouting &amp; Fearless Draft War Room</title>
+  <meta name="description" content="Cloud9 x JetBrains Sky's The Limit Hackathon 2026: Automated League of Legends Macro Scouting & Modular Bo5 Fearless Draft War Room powered by GRID event streams." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23070c18'/%3E%3Cpath d='M14 44 L26 20 L38 36 L50 18' stroke='%2300aeef' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='18' r='5' fill='%237f52ff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">C9</div>
+      <div>
+        <div class="brand-title">DraftPulse C9 <span class="sub-tag">FEARLESS DRAFT WAR ROOM</span></div>
+        <div class="brand-sub">Pro League of Legends Macro Scouting · Jungle River Pathing · Bo5 Fearless Lockout Simulator</div>
+      </div>
+    </div>
+    <div class="top-meta">
+      <span id="mode-badge" class="pill pill-info">Initializing…</span>
+      <a class="btn-ghost" href="https://github.com/Taffy92/draftpulse-c9" target="_blank" rel="noopener">GitHub Repo ↗</a>
+    </div>
+  </header>
+
+  <section class="matchup-bar">
+    <div class="matchup-group">
+      <label class="field">
+        <span class="blue-label">BLUE SIDE (OUR TEAM)</span>
+        <select id="blue-team-select"></select>
+      </label>
+      <span class="vs-pill">VS</span>
+      <label class="field">
+        <span class="red-label">RED SIDE (OPPONENT)</span>
+        <select id="red-team-select"></select>
+      </label>
+      <label class="field">
+        <span>PATCH FILTER</span>
+        <select id="patch-select"></select>
+      </label>
+    </div>
+    <div class="tab-bar" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="macro">1. Macro Scouting</button>
+      <button type="button" class="tab-btn" data-tab="draft">2. Bo5 Fearless Draft</button>
+      <button type="button" class="tab-btn" data-tab="pools">3. Roster &amp; Pinch Risk</button>
+      <button type="button" class="tab-btn" data-tab="brief">4. Coach Prep Brief</button>
+    </div>
+  </section>
+
+  <main id="app-root" class="workspace">
+    <div class="card">Loading DraftPulse C9 coaching engine…</div>
+  </main>
+
+  <footer class="foot">
+    <span>Built for <strong>Cloud9 x JetBrains: Sky's The Limit Hackathon 2026</strong> (Category 2: LoL Macro Scouting &amp; Fearless Draft)</span>
+    <span>JetBrains WebStorm + GRID Streaming Engine · Zero Data Redistribution</span>
+  </footer>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
