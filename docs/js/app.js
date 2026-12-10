@@ -356,7 +356,7 @@ function renderMacroTab() {
         el('div', {},
           el('strong', {}, `Head-to-Head History: ${b.teamName} vs ${r.teamName}`),
           el('div', { style: { color: '#94a3b8', fontSize: '12.5px' } },
-            `${b.teamName} leads/trails ${h2h.wins}W–${h2h.games - h2h.wins}L across ${h2h.games} valid GRID games in current filter.`
+            `${b.teamName} ${h2h.wins > h2h.games - h2h.wins ? 'leads' : h2h.wins < h2h.games - h2h.wins ? 'trails' : 'is tied'} ${h2h.wins}W–${h2h.games - h2h.wins}L across ${h2h.games} valid GRID games in current filter.`
           )
         ),
         el('span', { className: 'pill pill-info' }, `H2H WR: ${Math.round((h2h.wins * 100) / h2h.games)}% (n=${h2h.games})`)
