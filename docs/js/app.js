@@ -89,7 +89,13 @@ function getCurrentDraftParts(gameNum) {
 }
 
 async function fetchBootstrap() {
+  const host = window.location.hostname || '';
+  const params = new URLSearchParams(window.location.search || '');
+  const isStaticHost = host.endsWith('github.io') || window.location.protocol === 'file:';
+  const tryLocalApi = !isStaticHost || params.get('api') === '1';
+
   try {
+    if (!tryLocalApi) throw new Error('static host uses synthetic demo');
     const res = await fetch('/api/bootstrap', { cache: 'no-store' });
     if (!res.ok) throw new Error('no local api');
     const data = await res.json();
