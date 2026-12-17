@@ -6,7 +6,7 @@
 - **Open-Source Repository (Apache-2.0):** https://github.com/Taffy92/draftpulse-c9
 - **Committed JetBrains Governance:** [`.idea/`](./.idea) · [`.junie/AGENTS.md`](./.junie/AGENTS.md) · [`.junie/guidelines.md`](./.junie/guidelines.md)
 
-![DraftPulse C9 Game 3 Bo5 Fearless Pinch Escalation and Opponent Counter-Response Simulator](./media/06-pinch-escalation-counter-replies.png)
+![DraftPulse C9 Game 3 Bo5 Fearless Pinch Escalation and Opponent Counter-Response Simulator](./docs/assets/pinch-escalation-counter-replies.png)
 
 ---
 
