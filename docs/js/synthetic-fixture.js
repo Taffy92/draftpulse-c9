@@ -194,6 +194,9 @@ export function computeSyntheticRecommendation(blueScout, redScout, locked, bans
   const unavailable = new Set([...locked, ...bans, ...picks].map((c) => c.toLowerCase()));
   const ally = actingSide === 'blue' ? blueScout : redScout;
   const enemy = actingSide === 'blue' ? redScout : blueScout;
+  const enemySide = actingSide === 'blue' ? 'red' : 'blue';
+  const severityOf = (count) => (count <= 2 ? 'CRITICAL' : count <= 4 ? 'WARN' : 'HEALTHY');
+  const severityRank = { HEALTHY: 0, WARN: 1, CRITICAL: 2 };
 
   const pinches = (scout) => (scout.roster || []).slice(0, 5).map((pl) => {
     const rem = (pl.topChampions || []).filter((c) => !unavailable.has(c.champion.toLowerCase()));
@@ -203,9 +206,55 @@ export function computeSyntheticRecommendation(blueScout, redScout, locked, bans
       remainingTopPool: rem.length,
       burnedFavorites: burned,
       bestRemaining: rem.slice(0, 3).map((c) => c.champion),
-      severity: rem.length <= 2 ? 'CRITICAL' : rem.length <= 4 ? 'WARN' : 'HEALTHY',
+      severity: severityOf(rem.length),
     };
   });
+
+  const computePinchEscalation = (champName) => {
+    const low = champName.toLowerCase();
+    let best = null;
+    let bestRank = -1;
+    let bestAfter = Infinity;
+    for (const pl of (enemy.roster || []).slice(0, 5)) {
+      const tops = pl.topChampions || [];
+      if (!tops.some((c) => c.champion.toLowerCase() === low)) continue;
+      const beforeRem = tops.filter((c) => !unavailable.has(c.champion.toLowerCase())).length;
+      const afterRem = Math.max(0, beforeRem - 1);
+      const beforeSev = severityOf(beforeRem);
+      const afterSev = severityOf(afterRem);
+      const escalates = severityRank[afterSev] > severityRank[beforeSev] || (beforeSev === 'CRITICAL' && afterRem < beforeRem);
+      if (!escalates) continue;
+      const rank = severityRank[afterSev];
+      if (rank > bestRank || (rank === bestRank && afterRem < bestAfter)) {
+        bestRank = rank;
+        bestAfter = afterRem;
+        best = {
+          playerName: pl.playerName,
+          beforeSeverity: beforeSev,
+          afterSeverity: afterSev,
+          beforeRemaining: beforeRem,
+          afterRemaining: afterRem,
+        };
+      }
+    }
+    return best;
+  };
+
+  const computeOpponentReplies = (champName) => {
+    const nextBlocked = new Set([...unavailable, champName.toLowerCase()]);
+    return (enemy.championPool || [])
+      .filter((c) => !nextBlocked.has(c.champion.toLowerCase()))
+      .map((c) => {
+        const sideGames = enemySide === 'blue' ? (c.blueGames || 0) : (c.redGames || 0);
+        const flexBonus = c.isFlex ? 9 : 0;
+        const fearlessBonus = gameNumber >= 3 && (c.lateFearlessPicks || 0) > 0 ? 8 : 0;
+        const score = Math.round((c.games * 2.4 + (c.winRate - 45) * 0.65 + sideGames * 1.1 + flexBonus + fearlessBonus) * 10) / 10;
+        return { champion: c.champion, primaryPlayer: c.primaryPlayer, winRate: c.winRate, score, games: c.games };
+      })
+      .sort((a, b) => b.score - a.score || b.games - a.games || a.champion.localeCompare(b.champion))
+      .slice(0, 2)
+      .map(({ champion, primaryPlayer, winRate }) => ({ champion, primaryPlayer, winRate }));
+  };
 
   const enemyPinches = pinches(enemy);
   const allyPinches = pinches(ally);
@@ -222,10 +271,25 @@ export function computeSyntheticRecommendation(blueScout, redScout, locked, bans
       const parts = [`${src.teamName} ${c.games}g (${c.winRate}% WR, ${c.primaryPlayer})`];
       if (c.isFlex) parts.push('Flex threat');
       if (pinchBonus > 0) parts.push(`Pinches ${c.primaryPlayer} (${pInfo.remainingTopPool} left)`);
-      return { champion: c.champion, score, primaryPlayer: c.primaryPlayer, sampleSize: c.games, winRate: c.winRate, reason: parts.join(' · ') };
+      return {
+        champion: c.champion,
+        score,
+        primaryPlayer: c.primaryPlayer,
+        sampleSize: c.games,
+        winRate: c.winRate,
+        reason: parts.join(' · '),
+        pinchEscalation: computePinchEscalation(c.champion),
+        opponentReplies: computeOpponentReplies(c.champion),
+      };
     })
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score || b.sampleSize - a.sampleSize || a.champion.localeCompare(b.champion))
     .slice(0, 6);
+
+  const bluePinchAlerts = actingSide === 'blue' ? allyPinches : enemyPinches;
+  const redPinchAlerts = actingSide === 'blue' ? enemyPinches : allyPinches;
+  const blueProvenRemaining = bluePinchAlerts.reduce((sum, p) => sum + p.remainingTopPool, 0);
+  const redProvenRemaining = redPinchAlerts.reduce((sum, p) => sum + p.remainingTopPool, 0);
+  const advantageSide = blueProvenRemaining > redProvenRemaining ? 'blue' : redProvenRemaining > blueProvenRemaining ? 'red' : 'even';
 
   return {
     actingSide,
@@ -233,7 +297,13 @@ export function computeSyntheticRecommendation(blueScout, redScout, locked, bans
     gameNumber,
     lockedCount: locked.length,
     recommendations: recs,
-    bluePinchAlerts: actingSide === 'blue' ? allyPinches : enemyPinches,
-    redPinchAlerts: actingSide === 'blue' ? enemyPinches : allyPinches,
+    bluePinchAlerts,
+    redPinchAlerts,
+    poolAttrition: {
+      lockedCount: locked.length,
+      blueProvenRemaining,
+      redProvenRemaining,
+      advantageSide,
+    },
   };
 }

@@ -15,4 +15,4 @@
 `Pro LoL macro scouting, jungle river pathing & Bo5 Fearless Draft war room on GRID + JetBrains.`
 
 ### Built With
-`jetbrains-webstorm`, `python`, `javascript`, `html5`, `css3`, `svg`, `grid-esports-data`, `zstandard`, `league-of-legends`, `github-pages`
+`jetbrains-webstorm`, `jetbrains-air`, `jetbrains-junie`, `python`, `javascript`, `html5`, `css3`, `svg`, `grid-esports-data`, `zstandard`, `league-of-legends`, `github-pages`

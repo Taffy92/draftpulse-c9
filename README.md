@@ -27,12 +27,13 @@ In 2025–2026 pro League of Legends (**Fearless Draft Bo5**), coaches preparing
 2. **Macro Scouting Desk + SVG Rift Pathing Visual**
    - Side-by-side **Blue vs. Red** team comparison, patch filtering, head-to-head record, **SVG Jungle River Pathing & Turret Plate Map**, and **Game 1 → Game 5 Fearless Depth Curve**.
 3. **Modular Bo5 Fearless Draft War Room Simulator**
-   - Authentic 20-slot pro draft order (`BB1–BB3`, `RB1–RB3`, `B1`, `R1–R2`, `B2–B3`, `R3`, `RB4–RB5`, `BB4–BB5`, `R4`, `B4–B5`, `R5`) across **Games 1–5**.
-   - **Cumulative Fearless Lockout Vault** automatically locks every champion picked in prior games.
-   - **Deterministic Ban & Pick Recommendation Engine** scores every unlocked champion using sample size, win rate, flex threat, side performance, streamed ban history, and **Opponent Role Pinch Bonus**.
+   - Authentic 20-slot pro draft order (`BB1–BB3`, `RB1–RB3`, `B1`, `R1–R2`, `B2–B3`, `R3`, `RB4–RB5`, `BB4–BB5`, `R4`, `B4–B5`, `R5`) across **Games 1–5** with **Undo Slot**, **Reset Game**, and **Auto-Simulate**.
+   - **Cumulative Fearless Lockout Vault & Pool Attrition Strip** automatically locks every champion picked in prior games and tracks live Blue vs. Red comfort-pool edge (`BLUE POOL EDGE +N` / `RED POOL EDGE +N`).
+   - **Deterministic Ban & Pick Recommendation Engine + Pinch Escalation Badges** scores every unlocked champion using sample size, win rate, flex threat, side performance, streamed ban history, and **Opponent Role Pinch Escalation** (highlighting `WARN→CRITICAL` and `CRITICAL (2→1 left)` triggers).
+   - **Next-Turn Opponent Counter-Response Simulator** previews the opponent's top-2 deterministic counter-pick replies (`If taken → Opp replies`) for every recommended ban or pick.
    - **Live Opponent Pinch Radar** flags players dropping to `CRITICAL` (≤2 top picks remaining) in Games 3–5.
 4. **1-Click Coach Prep Brief Exporter**
-   - Generates and downloads a structured pre-match Markdown scouting & Bo5 Fearless contingency brief ready for team Discord or Confluence.
+   - Generates and downloads a structured pre-match Markdown scouting, Bo5 Fearless contingency, and live Pinch Escalation / Counter-Response brief ready for team Discord or Confluence.
 
 ---
 
@@ -68,4 +69,4 @@ python backend/server.py
 
 ## JetBrains Tooling Used
 
-Built and configured with **JetBrains WebStorm 2026.3.1** (see committed [`.idea/`](./.idea) module definitions, JavaScript ES6 inspection profile, and one-click Run Configurations for both `DraftPulse C9 Live GRID Server` and `DraftPulse Unit & GRID Tests`). Full workflow breakdown in [`AI_SHOWCASE.md`](./AI_SHOWCASE.md).
+Built, governed, and statically inspected with **JetBrains All Products Pack — WebStorm 2026.3.1 (build WS-263.8311.213)**, **JetBrains Air CLI 3.2.0**, and **JetBrains Junie CLI 26.12.2** (see committed [`.idea/`](./.idea) module definitions, ES6 inspection profile, one-click Run Configurations, and [`.junie/AGENTS.md`](./.junie/AGENTS.md) + [`.junie/guidelines.md`](./.junie/guidelines.md) agent guardrails). Full engineering workflow breakdown in [`AI_SHOWCASE.md`](./AI_SHOWCASE.md).

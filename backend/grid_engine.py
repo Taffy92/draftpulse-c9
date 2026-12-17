@@ -728,24 +728,78 @@ def recommend_fearless_draft(
     enemy = red_scout if acting_side == "blue" else blue_scout
 
     # Compute live Fearless remaining-pool pinch warnings for both rosters
-    def compute_pinches(scout: dict[str, Any]) -> list[dict[str, Any]]:
+    def pinch_severity(remaining_count: int) -> str:
+        return "CRITICAL" if remaining_count <= 2 else ("WARN" if remaining_count <= 4 else "HEALTHY")
+
+    def compute_pinches(scout: dict[str, Any], blocked: set[str]) -> list[dict[str, Any]]:
         alerts = []
         for pl in scout.get("roster", [])[:5]:
-            rem = [c for c in pl.get("topChampions", []) if c["champion"].lower() not in unavailable]
-            burned = [c["champion"] for c in pl.get("topChampions", []) if c["champion"].lower() in unavailable]
-            severity = "CRITICAL" if len(rem) <= 2 else ("WARN" if len(rem) <= 4 else "HEALTHY")
+            rem = [c for c in pl.get("topChampions", []) if c["champion"].lower() not in blocked]
+            burned = [c["champion"] for c in pl.get("topChampions", []) if c["champion"].lower() in blocked]
             alerts.append({
                 "playerName": pl["playerName"],
                 "remainingTopPool": len(rem),
                 "burnedFavorites": burned,
                 "bestRemaining": [c["champion"] for c in rem[:3]],
-                "severity": severity,
+                "severity": pinch_severity(len(rem)),
             })
         return alerts
 
-    enemy_pinches = compute_pinches(enemy)
-    ally_pinches = compute_pinches(ally)
+    enemy_pinches = compute_pinches(enemy, unavailable)
+    ally_pinches = compute_pinches(ally, unavailable)
     enemy_pinch_by_player = {p["playerName"]: p for p in enemy_pinches}
+    severity_rank = {"HEALTHY": 0, "WARN": 1, "CRITICAL": 2}
+    enemy_side = "red" if acting_side == "blue" else "blue"
+
+    def compute_pinch_escalation(champ_name: str) -> dict[str, Any] | None:
+        champ_low = champ_name.lower()
+        best: dict[str, Any] | None = None
+        best_priority = (-1, -1)
+        for pl in enemy.get("roster", [])[:5]:
+            top_champs = pl.get("topChampions", [])
+            before_rem = sum(1 for c in top_champs if c["champion"].lower() not in unavailable)
+            if not any(c["champion"].lower() == champ_low for c in top_champs):
+                continue
+            after_rem = max(0, before_rem - 1)
+            before_sev = pinch_severity(before_rem)
+            after_sev = pinch_severity(after_rem)
+            escalates = (
+                severity_rank[after_sev] > severity_rank[before_sev]
+                or (before_sev == "CRITICAL" and after_rem < before_rem)
+            )
+            if not escalates:
+                continue
+            prio = (severity_rank[after_sev], -after_rem)
+            if prio > best_priority:
+                best_priority = prio
+                best = {
+                    "playerName": pl["playerName"],
+                    "beforeSeverity": before_sev,
+                    "afterSeverity": after_sev,
+                    "beforeRemaining": before_rem,
+                    "afterRemaining": after_rem,
+                }
+        return best
+
+    def compute_opponent_replies(champ_name: str) -> list[dict[str, Any]]:
+        next_blocked = unavailable | {champ_name.lower()}
+        scored = []
+        for c in enemy.get("championPool", []):
+            if c["champion"].lower() in next_blocked:
+                continue
+            side_games = c["blueGames"] if enemy_side == "blue" else c["redGames"]
+            flex_bonus = 9.0 if c.get("isFlex") else 0.0
+            fearless_bonus = 8.0 if (game_number >= 3 and c.get("lateFearlessPicks", 0) > 0) else 0.0
+            score = round(
+                c["games"] * 2.4 + (c["winRate"] - 45.0) * 0.65 + side_games * 1.1 + flex_bonus + fearless_bonus,
+                1,
+            )
+            scored.append((score, c["games"], c["champion"], c["primaryPlayer"], c["winRate"]))
+        scored.sort(key=lambda item: (-item[0], -item[1], item[2]))
+        return [
+            {"champion": ch, "primaryPlayer": pl, "winRate": wr}
+            for _, _, ch, pl, wr in scored[:2]
+        ]
 
     recommendations = []
     if action_kind == "ban":
@@ -775,6 +829,8 @@ def recommend_fearless_draft(
                 "sampleSize": c["games"],
                 "winRate": c["winRate"],
                 "reason": " · ".join(reasons),
+                "pinchEscalation": compute_pinch_escalation(c["champion"]),
+                "opponentReplies": compute_opponent_replies(c["champion"]),
             })
     else:
         for c in ally.get("championPool", []):
@@ -801,15 +857,28 @@ def recommend_fearless_draft(
                 "sampleSize": c["games"],
                 "winRate": c["winRate"],
                 "reason": " · ".join(reasons),
+                "pinchEscalation": compute_pinch_escalation(c["champion"]),
+                "opponentReplies": compute_opponent_replies(c["champion"]),
             })
 
     recommendations.sort(key=lambda r: (-r["score"], -r["sampleSize"], r["champion"]))
+    blue_pinches = ally_pinches if acting_side == "blue" else enemy_pinches
+    red_pinches = enemy_pinches if acting_side == "blue" else ally_pinches
+    blue_rem_total = sum(p["remainingTopPool"] for p in blue_pinches)
+    red_rem_total = sum(p["remainingTopPool"] for p in red_pinches)
+    advantage_side = "blue" if blue_rem_total > red_rem_total else ("red" if red_rem_total > blue_rem_total else "even")
     return {
         "actingSide": acting_side,
         "actionKind": action_kind,
         "gameNumber": game_number,
         "lockedCount": len(locked_champions),
         "recommendations": recommendations[:6],
-        "bluePinchAlerts": ally_pinches if acting_side == "blue" else enemy_pinches,
-        "redPinchAlerts": enemy_pinches if acting_side == "blue" else ally_pinches,
+        "bluePinchAlerts": blue_pinches,
+        "redPinchAlerts": red_pinches,
+        "poolAttrition": {
+            "lockedCount": len(locked_champions),
+            "blueProvenRemaining": blue_rem_total,
+            "redProvenRemaining": red_rem_total,
+            "advantageSide": advantage_side,
+        },
     }

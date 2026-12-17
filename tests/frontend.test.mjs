@@ -17,7 +17,7 @@ function harness(fetch) {
     render = () => {};
     state.blueTeamId = 'syn-nimbus';
     state.redTeamId = 'syn-apex';
-    ({ state, loadScoutingPair, refreshRecommendation, changeGame, autoFillCurrentGame, buildPrepBriefMarkdown });
+    ({ state, loadScoutingPair, refreshRecommendation, changeGame, autoFillCurrentGame, assignChampionToNextSlot, undoLastSlot, buildPrepBriefMarkdown });
   `, context);
 }
 
@@ -64,4 +64,30 @@ test("a slow response cannot write to either game after switching during auto-fi
   assert.equal(h.state.recommendation.recommendations[0].champion, "Current Suggestion");
   assert.ok(h.state.games[1].every(slot => slot === null));
   assert.ok(h.state.games[2].every(slot => slot === null));
+});
+
+test("synthetic recommendation emits pinchEscalation, opponentReplies, poolAttrition, and safe undoLastSlot", async () => {
+  const h = harness();
+  await h.loadScoutingPair();
+  const rec = h.state.recommendation;
+  assert.ok(rec.poolAttrition);
+  assert.equal(rec.poolAttrition.lockedCount, 0);
+  assert.ok(rec.poolAttrition.blueProvenRemaining > rec.poolAttrition.redProvenRemaining);
+  assert.equal(rec.poolAttrition.advantageSide, "blue");
+
+  const first = rec.recommendations[0];
+  assert.ok(Array.isArray(first.opponentReplies) && first.opponentReplies.length === 2);
+  assert.ok(!first.opponentReplies.some(r => r.champion === first.champion));
+
+  // Assign a champion, verify brief includes Section 5, then undo cleanly
+  await h.assignChampionToNextSlot(first.champion);
+  assert.equal(h.state.games[1][0], first.champion);
+  const brief = h.buildPrepBriefMarkdown();
+  assert.ok(brief.includes("## 5. Live Pinch Escalation & Opponent Counter-Response Outlook"));
+
+  await h.undoLastSlot();
+  assert.equal(h.state.games[1][0], null);
+  // Undo on empty game is a safe no-op
+  await h.undoLastSlot();
+  assert.ok(h.state.games[1].every(slot => slot === null));
 });

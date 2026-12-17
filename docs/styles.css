@@ -139,6 +139,20 @@ th { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spa
   display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 7px;
 }
 .rec-card:hover { border-color: var(--c9); }
+.rec-body { flex: 1; min-width: 0; }
+.rec-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.reply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 5px; font-size: 11px; }
+.reply-label { color: var(--muted); font-weight: 700; }
+.reply-chip {
+  padding: 2px 7px; border-radius: 6px; font-weight: 700;
+  background: rgba(127, 82, 255, 0.16); color: #ddd6fe; border: 1px solid rgba(127, 82, 255, 0.35);
+}
+.attrition-strip {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 12px; margin-bottom: 10px; border-radius: 9px;
+  background: var(--panel-alt); border: 1px solid var(--border);
+}
+.attrition-metric { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
 .brief-box {
   width: 100%; min-height: 360px; background: #050914; color: #e2e8f0;
   border: 1px solid var(--border); border-radius: 10px; padding: 14px;

@@ -111,6 +111,48 @@ class TestDraftPulseEngine(unittest.TestCase):
         self.assertNotIn("Vi", pick_names)
         self.assertIn("Rumble", pick_names)
 
+    def test_pinch_escalation_opponent_replies_and_pool_attrition(self):
+        blue = make_synthetic_scout("1", "BlueSquad", [
+            ("TopA", [("K'Sante", 6, 5), ("Rumble", 5, 4), ("Renekton", 4, 3), ("Gnar", 3, 2), ("Jax", 2, 1)]),
+            ("JglA", [("Vi", 8, 6), ("Sejuani", 5, 3), ("Maokai", 4, 3), ("Viego", 3, 2), ("Poppy", 2, 1)]),
+        ])
+        red = make_synthetic_scout("2", "RedSquad", [
+            ("MidB", [("Azir", 9, 7), ("Orianna", 6, 4), ("Ahri", 3, 2)]),
+            ("JglB", [("Skarner", 7, 5), ("Nocturne", 4, 3), ("Wukong", 3, 2)]),
+        ])
+
+        # MidB has 3 top picks (WARN); banning Azir drops MidB from 3 -> 2 (CRITICAL escalation!)
+        rec = recommend_fearless_draft(
+            blue_scout=blue,
+            red_scout=red,
+            locked_champions=["Poppy"],
+            current_bans=[],
+            current_picks=[],
+            acting_side="blue",
+            action_kind="ban",
+            game_number=2,
+        )
+        azir_rec = next(r for r in rec["recommendations"] if r["champion"] == "Azir")
+        self.assertIsNotNone(azir_rec["pinchEscalation"])
+        self.assertEqual(azir_rec["pinchEscalation"]["playerName"], "MidB")
+        self.assertEqual(azir_rec["pinchEscalation"]["beforeSeverity"], "WARN")
+        self.assertEqual(azir_rec["pinchEscalation"]["afterSeverity"], "CRITICAL")
+        self.assertEqual(azir_rec["pinchEscalation"]["beforeRemaining"], 3)
+        self.assertEqual(azir_rec["pinchEscalation"]["afterRemaining"], 2)
+
+        # Opponent replies must exclude Azir and locked champions
+        reply_names = [rep["champion"] for rep in azir_rec["opponentReplies"]]
+        self.assertEqual(len(reply_names), 2)
+        self.assertNotIn("Azir", reply_names)
+        self.assertNotIn("Poppy", reply_names)
+
+        # Pool attrition compares Blue (9 remaining) vs Red (6 remaining) -> Blue edge
+        attr = rec["poolAttrition"]
+        self.assertEqual(attr["lockedCount"], 1)
+        self.assertEqual(attr["blueProvenRemaining"], 9)
+        self.assertEqual(attr["redProvenRemaining"], 6)
+        self.assertEqual(attr["advantageSide"], "blue")
+
     def test_live_grid_starter_integration_if_present(self):
         data_dir = resolve_data_dir()
         if not (data_dir / "meta" / "games.csv").exists():

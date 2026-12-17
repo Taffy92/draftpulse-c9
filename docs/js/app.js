@@ -43,9 +43,9 @@ function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(props || {})) {
     if (v === null || v === undefined || v === false) continue;
-    if (k === 'className') node.className = v;
+    if (k === 'className') node.className = String(v);
     else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
-    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), /** @type {EventListener} */ (v));
     else if (k in node && k !== 'list') node[k] = v;
     else node.setAttribute(k, String(v));
   }
@@ -94,43 +94,47 @@ async function fetchBootstrap() {
   const isStaticHost = host.endsWith('github.io') || window.location.protocol === 'file:';
   const tryLocalApi = !isStaticHost || params.get('api') === '1';
 
-  try {
-    if (!tryLocalApi) throw new Error('static host uses synthetic demo');
-    const res = await fetch('/api/bootstrap', { cache: 'no-store' });
-    if (!res.ok) throw new Error('no local api');
-    const data = await res.json();
-    state.mode = 'LIVE_GRID';
-    state.meta = data;
-    state.teams = data.teams || [];
-    state.champions = data.champions || [];
-    state.draftSequence = data.draftSequence || SYNTHETIC_DRAFT_SEQUENCE;
-    modeBadge.className = 'pill pill-live';
-    modeBadge.textContent = `● LIVE GRID DATA · ${data.totalValidGames} Pro Games · ${data.localFeedsAvailable} zstd Feeds`;
+  if (tryLocalApi) {
+    try {
+      const res = await fetch('/api/bootstrap', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        state.mode = 'LIVE_GRID';
+        state.meta = data;
+        state.teams = data.teams || [];
+        state.champions = data.champions || [];
+        state.draftSequence = data.draftSequence || SYNTHETIC_DRAFT_SEQUENCE;
+        modeBadge.className = 'pill pill-live';
+        modeBadge.textContent = `● LIVE GRID DATA · ${data.totalValidGames} Pro Games · ${data.localFeedsAvailable} zstd Feeds`;
 
-    // Default Blue = Cloud9 Kia, Red = LYON (or FlyQuest / second LCS team)
-    const c9 = state.teams.find((t) => /cloud9/i.test(t.name)) || state.teams[0];
-    const opp = state.teams.find((t) => t.teamId !== c9?.teamId && /lyon|flyquest|liquid/i.test(t.name)) || state.teams[1];
-    state.blueTeamId = c9?.teamId || '';
-    state.redTeamId = opp?.teamId || '';
-    populateSelectors(data.patches || []);
-    return;
-  } catch {
-    // Graceful zero-install fallback for GitHub Pages (zero GRID redistribution!)
-    state.mode = 'SYNTHETIC_DEMO';
-    state.teams = Object.values(SYNTHETIC_REPORTS).map((r) => ({
-      teamId: r.teamId,
-      name: r.teamName,
-      seriesCount: 10,
-    }));
-    const allChamps = new Set();
-    Object.values(SYNTHETIC_REPORTS).forEach((r) => r.championPool.forEach((c) => allChamps.add(c.champion)));
-    state.champions = [...allChamps].sort();
-    state.blueTeamId = 'syn-nimbus';
-    state.redTeamId = 'syn-apex';
-    modeBadge.className = 'pill pill-demo';
-    modeBadge.textContent = '★ SYNTHETIC DEMO MODE (Run Local Python Server for Full 1,741-Game GRID Feed)';
-    populateSelectors(SYNTHETIC_PATCHES);
+        // Default Blue = Cloud9 Kia, Red = LYON (or FlyQuest / second LCS team)
+        const c9 = state.teams.find((t) => /cloud9/i.test(t.name)) || state.teams[0];
+        const opp = state.teams.find((t) => t.teamId !== c9?.teamId && /lyon|flyquest|liquid/i.test(t.name)) || state.teams[1];
+        state.blueTeamId = c9?.teamId || '';
+        state.redTeamId = opp?.teamId || '';
+        populateSelectors(data.patches || []);
+        return;
+      }
+    } catch {
+      // Fall through to zero-install synthetic sandbox mode when local API is unavailable
+    }
   }
+
+  // Graceful zero-install fallback for GitHub Pages (zero GRID redistribution!)
+  state.mode = 'SYNTHETIC_DEMO';
+  state.teams = Object.values(SYNTHETIC_REPORTS).map((r) => ({
+    teamId: r.teamId,
+    name: r.teamName,
+    seriesCount: 10,
+  }));
+  const allChamps = new Set();
+  Object.values(SYNTHETIC_REPORTS).forEach((r) => r.championPool.forEach((c) => allChamps.add(c.champion)));
+  state.champions = [...allChamps].sort();
+  state.blueTeamId = 'syn-nimbus';
+  state.redTeamId = 'syn-apex';
+  modeBadge.className = 'pill pill-demo';
+  modeBadge.textContent = '★ SYNTHETIC DEMO MODE (Run Local Python Server for Full 1,741-Game GRID Feed)';
+  populateSelectors(SYNTHETIC_PATCHES);
 }
 
 function populateSelectors(patches) {
@@ -502,7 +506,32 @@ function renderDraftTab() {
     )
   );
 
-  // Fearless Lockout Vault banner
+  // Fearless Lockout Vault + Pool Attrition banner
+  const attrition = rec.poolAttrition;
+  const edgeDelta = attrition ? Math.abs(attrition.blueProvenRemaining - attrition.redProvenRemaining) : 0;
+  const attritionStrip = attrition
+    ? el('div', { className: 'attrition-strip' },
+        el('div', { className: 'attrition-metric' },
+          el('span', { className: 'kpi-label' }, 'Prior Fearless Lockouts'),
+          el('strong', {}, `${attrition.lockedCount} burned`)
+        ),
+        el('div', { className: 'attrition-metric' },
+          el('span', { className: 'kpi-label blue-label' }, `${state.blueScout.teamName} Comfort Pool`),
+          el('strong', {}, `${attrition.blueProvenRemaining} picks left`)
+        ),
+        el('div', { className: 'attrition-metric' },
+          el('span', { className: 'kpi-label red-label' }, `${state.redScout.teamName} Comfort Pool`),
+          el('strong', {}, `${attrition.redProvenRemaining} picks left`)
+        ),
+        el('span', {
+          className: attrition.advantageSide === 'blue' ? 'pill pill-ok' : attrition.advantageSide === 'red' ? 'pill pill-danger' : 'pill pill-info',
+        }, attrition.advantageSide === 'even'
+          ? 'EVEN POOL DEPTH'
+          : `${attrition.advantageSide.toUpperCase()} POOL EDGE +${edgeDelta}`
+        )
+      )
+    : null;
+
   wrap.appendChild(
     el('div', { className: 'card', style: { marginBottom: '14px' } },
       el('h2', {},
@@ -511,6 +540,7 @@ function renderDraftTab() {
           ? el('span', { className: 'pill pill-info' }, `ON CLOCK: ${nextInfo[0].toUpperCase()} ${nextInfo[1].toUpperCase()} (${nextInfo[2]})`)
           : el('span', { className: 'pill pill-ok' }, `GAME ${state.currentGame} DRAFT COMPLETE`)
       ),
+      attritionStrip,
       locked.length === 0
         ? el('div', { style: { color: '#94a3b8', fontSize: '12.5px' } },
             'Game 1 starts with all champions unlocked. Complete or Auto-Simulate Game 1, then switch to Game 2–5 to watch cumulative Fearless lockouts pinch opponent champion pools!'
@@ -564,19 +594,39 @@ function renderDraftTab() {
           )
         : null
     ),
-    ...(rec.recommendations || []).map((r) =>
-      el('div', { className: 'rec-card' },
-        el('div', {},
-          el('div', {}, el('strong', {}, r.champion), ' ', el('span', { className: 'pill pill-info' }, `Score ${r.score}`)),
-          el('div', { style: { fontSize: '11.5px', color: '#94a3b8', marginTop: '2px' } }, r.reason)
+    ...(rec.recommendations || []).map((r) => {
+      const esc = r.pinchEscalation;
+      const replies = r.opponentReplies || [];
+      return el('div', { className: 'rec-card' },
+        el('div', { className: 'rec-body' },
+          el('div', { className: 'rec-head' },
+            el('strong', {}, r.champion),
+            el('span', { className: 'pill pill-info' }, `Score ${r.score}`),
+            esc
+              ? el('span', { className: esc.afterSeverity === 'CRITICAL' ? 'pill pill-danger' : 'pill pill-warn' },
+                  esc.beforeSeverity === esc.afterSeverity
+                    ? `⚡ ${esc.playerName}: ${esc.afterSeverity} (${esc.beforeRemaining}→${esc.afterRemaining} left)`
+                    : `⚡ ${esc.playerName}: ${esc.beforeSeverity}→${esc.afterSeverity} (${esc.afterRemaining} left)`
+                )
+              : null
+          ),
+          el('div', { style: { fontSize: '11.5px', color: '#94a3b8', marginTop: '2px' } }, r.reason),
+          replies.length > 0
+            ? el('div', { className: 'reply-row' },
+                el('span', { className: 'reply-label' }, 'If taken → Opp replies:'),
+                ...replies.map((rep) =>
+                  el('span', { className: 'reply-chip' }, `${rep.champion} (${rep.winRate}%)`)
+                )
+              )
+            : null
         ),
         nextInfo
           ? el('button', { className: 'btn-primary', style: { padding: '5px 10px', fontSize: '12px' }, onclick: () => assignChampionToNextSlot(r.champion) },
               nextInfo[1] === 'ban' ? 'Ban' : 'Pick'
             )
           : null
-      )
-    ),
+      );
+    }),
     el('h3', { style: { marginTop: '14px' } }, `Live Opponent Pinch Radar (${state.redScout.teamName})`),
     ...(rec.redPinchAlerts || []).map((p) =>
       el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '5px 0', borderBottom: '1px solid #1e293b' } },
@@ -647,6 +697,28 @@ function buildPrepBriefMarkdown() {
     .filter(Boolean)
     .join('\n') || '- (No simulated games locked yet — use Tab 2 to run a Bo5 Fearless Draft simulation.)';
 
+  const liveRec = state.recommendation;
+  const counterSection = liveRec?.recommendations?.length
+    ? [
+        '',
+        '## 5. Live Pinch Escalation & Opponent Counter-Response Outlook',
+        liveRec.poolAttrition
+          ? `- **Bo5 Pool Attrition (Game ${liveRec.gameNumber}):** ${liveRec.poolAttrition.lockedCount} prior lockouts · Blue ${liveRec.poolAttrition.blueProvenRemaining} vs Red ${liveRec.poolAttrition.redProvenRemaining} comfort picks remaining (${liveRec.poolAttrition.advantageSide.toUpperCase()} edge).`
+          : '',
+        ...liveRec.recommendations.slice(0, 3).map((item) => {
+          const esc = item.pinchEscalation
+            ? (item.pinchEscalation.beforeSeverity === item.pinchEscalation.afterSeverity
+                ? ` | Pinch Escalation: ${item.pinchEscalation.playerName} ${item.pinchEscalation.afterSeverity} (${item.pinchEscalation.beforeRemaining}->${item.pinchEscalation.afterRemaining} left)`
+                : ` | Pinch Escalation: ${item.pinchEscalation.playerName} ${item.pinchEscalation.beforeSeverity}->${item.pinchEscalation.afterSeverity} (${item.pinchEscalation.afterRemaining} left)`)
+            : '';
+          const reps = item.opponentReplies?.length
+            ? ` | Expected Opp Replies: ${item.opponentReplies.map((rep) => `${rep.champion} (${rep.winRate}%)`).join(', ')}`
+            : '';
+          return `- **${item.champion}** (Score ${item.score})${esc}${reps}`;
+        }),
+      ].filter(Boolean)
+    : [];
+
   return [
     `# Pre-Match Coaching Brief: ${b.teamName} (Blue) vs ${r.teamName} (Red)`,
     `- **Data Mode:** ${state.mode} · **Patch Filter:** ${state.patch}`,
@@ -669,6 +741,7 @@ function buildPrepBriefMarkdown() {
     '',
     '## 4. Simulated Bo5 Fearless Series Plan',
     fearlessSummary,
+    ...counterSection,
   ].filter(Boolean).join('\n');
 }
 
@@ -736,15 +809,15 @@ document.querySelectorAll('.tab-btn').forEach((btn) => {
 
 blueSelect.addEventListener('change', (e) => {
   state.blueTeamId = e.target.value;
-  loadScoutingPair();
+  void loadScoutingPair();
 });
 redSelect.addEventListener('change', (e) => {
   state.redTeamId = e.target.value;
-  loadScoutingPair();
+  void loadScoutingPair();
 });
 patchSelect.addEventListener('change', (e) => {
   state.patch = e.target.value;
-  loadScoutingPair();
+  void loadScoutingPair();
 });
 
 (async () => {
